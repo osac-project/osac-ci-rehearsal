@@ -1,36 +1,79 @@
+---
+# The cheap jobs of a pull request and of a merge queue entry, in one run. They run the pull request's code with no
+# secret and a read-only token (`pull_request`). Autopilot (the service, osac-ci `src/osac_ci/service`) reads this run's
+# jobs for its gate; the `CI` job adds them up for people and for the merge queue. Nothing here decides anything else.
 name: CI
-# For the merge queue only: a pull request's cheap jobs are started by the controller (ci-lint.yml, ci-unit.yml,
-# ci-integration.yml), and the CI check on a pull request is the sum the app writes of them.
-on:
+
+on:  # yamllint disable-line rule:truthy
+  pull_request:
   merge_group:
+
 permissions:
   contents: read
+
+# A new commit of the pull request stops the run of the old one (a queue entry has its own commit and is never stopped).
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  # A test job that fails in the merge queue only, when ci-queue-fail exists (to try stopping a queue entry for it).
-  unit-tests:
-    name: unit-tests
+  lint:
+    name: lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
       - env:
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          sleep 10
+          # with demo/fail-lint in the commit, the first attempt fails and a re-run passes
+          if [ -e demo/fail-lint ] && [ "${ATTEMPT}" = 1 ]; then echo "demo/fail-lint exists: fails on purpose"; exit 1; fi
+
+  unit:
+    name: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          ATTEMPT: ${{ github.run_attempt }}
           EVENT: ${{ github.event_name }}
         run: |
           sleep 10
-          if [ "${EVENT}" = merge_group ] && [ -e ci-queue-fail ]; then echo "ci-queue-fail exists: the unit tests fail in the merge queue"; exit 1; fi
-  # Like the CI job of osac: it runs whatever the parts did and fails when one failed (a skipped required check would
-  # count as passed).
+          if [ "${EVENT}" = merge_group ] && [ -e ci-queue-fail ]; then echo "ci-queue-fail exists: fails in the queue"; exit 1; fi
+          if [ -e demo/fail-unit ] && [ "${ATTEMPT}" = 1 ]; then echo "demo/fail-unit exists: fails on purpose"; exit 1; fi
+
+  integration:
+    name: integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          sleep 10
+          if [ -e demo/fail-integration ] && [ "${ATTEMPT}" = 1 ]; then echo "demo/fail-integration exists"; exit 1; fi
+
+  # The sum: it runs whatever the parts did and fails when one failed (a skipped required check counts as passed).
   CI:
     name: CI
-    needs: unit-tests
+    needs: [lint, unit, integration]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
     steps:
       - name: Every part passed
         env:
-          PARTS: ${{ needs.unit-tests.result }}
+          RESULTS: ${{ toJSON(needs) }}
         run: |
-          if [ "${PARTS}" != success ]; then echo "a part did not pass: ${PARTS}"; exit 1; fi
-      - run: echo "the cheap checks of the rehearsal repository"
-      - run: sleep 20
+          bad=$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key): \(.value.result)"' <<<"${RESULTS}")
+          if [ -n "${bad}" ]; then echo "${bad}"; exit 1; fi

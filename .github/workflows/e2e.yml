@@ -1,0 +1,108 @@
+---
+# The E2E suites of one pull request's commit, in one run. Only Autopilot (the service, as the "CI Autopilot" app) starts
+# it, when the commit is approved; the name of the run is how the service finds it again. The `verify` job checks the
+# approval itself, so that a token that can start workflows cannot run an unapproved commit's code by starting this run:
+# the commit must be the head of the open pull request and approved, on that commit, by a person with write access (or by
+# CodeRabbit on a branch of this repository). The suites run only after it passed.
+name: E2E
+run-name: "Autopilot E2E · #${{ inputs.number }} · ${{ inputs.sha }}"  # quoted: an unquoted " #" starts a YAML comment
+
+on:  # yamllint disable-line rule:truthy
+  workflow_dispatch:
+    inputs:
+      number: {description: Pull request number, required: true}
+      sha: {description: Head commit of the pull request, required: true}
+      suites: {description: 'JSON list of the suites to run, such as ["alpha"]', required: true}
+
+permissions: {}
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: The commit is the approved head of the open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ inputs.number }}
+          SHA: ${{ inputs.sha }}
+          SUITES: ${{ inputs.suites }}
+        run: |
+          set -euo pipefail
+          case "${NUMBER}" in "" | *[!0-9]*) echo "::error::not a pull request number"; exit 1 ;; esac
+          [[ "${SHA}" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::not a commit"; exit 1; }
+          jq -e 'type == "array" and all(.[]; type == "string" and test("^[a-z0-9-]+$"))' <<<"${SUITES}" >/dev/null \
+            || { echo "::error::suites must be a JSON list of names"; exit 1; }
+          pr=$(gh api "repos/${REPO}/pulls/${NUMBER}")
+          [ "$(jq -r .state <<<"${pr}")" = open ] || { echo "::error::the pull request is not open"; exit 1; }
+          [ "$(jq -r .head.sha <<<"${pr}")" = "${SHA}" ] || { echo "::error::${SHA} is not the head commit"; exit 1; }
+          same=$(jq -r '.head.repo.full_name == .base.repo.full_name' <<<"${pr}")
+          # The latest review of each reviewer counts; an approval counts only on this commit.
+          approvers=$(gh api --paginate "repos/${REPO}/pulls/${NUMBER}/reviews" --jq '.[]' | jq -s -r --arg sha "${SHA}" \
+            --arg same "${same}" '
+              map(select(.state != "COMMENTED")) | group_by(.user.login) | map(max_by(.submitted_at))
+              | map(select(.state == "APPROVED" and .commit_id == $sha))
+              | map(select((.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))
+                           or (.user.login == "coderabbitai[bot]" and $same == "true")))
+              | map(.user.login) | join(", ")')
+          [ -n "${approvers}" ] || { echo "::error::no approval of ${SHA} that counts"; exit 1; }
+          echo "approved by ${approvers}; suites ${SUITES}"
+
+  alpha:
+    name: alpha
+    needs: verify
+    if: contains(fromJSON(inputs.suites), 'alpha')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - env:
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          echo "the stub suite alpha"
+          if [ -e alpha/long ]; then sleep 300; else sleep 40; fi
+          if [ -e alpha/failonce ] && [ "${ATTEMPT}" = 1 ]; then echo "alpha/failonce: the first attempt fails"; exit 1; fi
+
+  beta:
+    name: beta
+    needs: verify
+    if: contains(fromJSON(inputs.suites), 'beta')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - run: |
+          echo "the stub suite beta"
+          sleep 40
+          if [ -e beta/fail ]; then echo "beta/fail exists: the stub suite fails on purpose"; exit 1; fi
+
+  gamma:
+    name: gamma
+    needs: verify
+    if: contains(fromJSON(inputs.suites), 'gamma')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - run: |
+          echo "the stub suite gamma"
+          sleep 30
