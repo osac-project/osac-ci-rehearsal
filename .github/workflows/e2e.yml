@@ -36,7 +36,8 @@ jobs:
           NUMBER: ${{ inputs.number }}
           SHA: ${{ inputs.sha }}
           SUITES: ${{ inputs.suites }}
-          QUEUE: ${{ inputs.queue }}
+          # The same comparison as the run name (an expression ignores case), so both agree on what a queue run is.
+          QUEUE: ${{ inputs.queue == 'true' && 'true' || 'false' }}
         run: |
           set -euo pipefail
           case "${NUMBER}" in "" | *[!0-9]*) echo "::error::not a pull request number"; exit 1 ;; esac
