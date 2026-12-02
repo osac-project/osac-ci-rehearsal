@@ -1,0 +1,25 @@
+# The policy the Autopilot service proof of concept reads (osac-ci, deploy/autopilot). The service only reads it: the
+# current flow of this repository (autopilot.yml and the workflows it calls) keeps using e2e-policy.yml. Same suites and
+# filters, in the shape the service's code (osac-ci main) reads.
+version: 1
+repo: osac-project/osac-ci-rehearsal
+path_filters:
+  mode: enforce
+  file: filters/ci-filters.yml
+jobs:
+  e2e-alpha:
+    kind: e2e
+    check: "CI Autopilot / E2E / Alpha Stub"
+    suite: alpha
+    filters_any: [e2e-code]
+  e2e-beta:
+    kind: e2e
+    check: "CI Autopilot / E2E / Beta Stub"
+    suite: beta
+    filters: [beta-touched]
+    filters_any: [e2e-code]
+  e2e-gamma:
+    kind: e2e
+    check: "CI Autopilot / E2E / Gamma Stub"
+    suite: gamma
+    manual_only: true
