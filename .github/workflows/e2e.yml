@@ -5,7 +5,10 @@
 # the commit must be the head of the open pull request and approved, on that commit, by a person with write access (or by
 # CodeRabbit on a branch of this repository). The suites run only after it passed.
 name: E2E
-run-name: "Autopilot E2E · #${{ inputs.number }} · ${{ inputs.sha }}"  # quoted: an unquoted " #" starts a YAML comment
+# A merge queue entry's run has its own name, so that the service finds it for the entry's commit.
+run-name: >-
+  ${{ inputs.queue == 'true' && format('Autopilot E2E queue · #{0} · {1}', inputs.number, inputs.sha)
+  || format('Autopilot E2E · #{0} · {1}', inputs.number, inputs.sha) }}
 
 on:  # yamllint disable-line rule:truthy
   workflow_dispatch:
@@ -13,6 +16,7 @@ on:  # yamllint disable-line rule:truthy
       number: {description: Pull request number, required: true}
       sha: {description: Head commit of the pull request, required: true}
       suites: {description: 'JSON list of the suites to run, such as ["alpha"]', required: true}
+      queue: {description: 'true for the commit of a merge queue entry (no approval is looked for: GitHub queued it)', default: ""}
 
 permissions: {}
 
@@ -23,14 +27,16 @@ jobs:
     timeout-minutes: 5
     permissions:
       pull-requests: read
+      contents: read
     steps:
-      - name: The commit is the approved head of the open pull request
+      - name: The commit is the approved head of the open pull request, or an entry of the merge queue
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           NUMBER: ${{ inputs.number }}
           SHA: ${{ inputs.sha }}
           SUITES: ${{ inputs.suites }}
+          QUEUE: ${{ inputs.queue }}
         run: |
           set -euo pipefail
           case "${NUMBER}" in "" | *[!0-9]*) echo "::error::not a pull request number"; exit 1 ;; esac
@@ -38,6 +44,20 @@ jobs:
           # The suites this workflow has: keep the list in step with the suite jobs below.
           jq -e 'type == "array" and length > 0 and all(.[]; IN("alpha", "beta", "gamma"))' <<<"${SUITES}" >/dev/null \
             || { echo "::error::suites must be a non-empty JSON list of alpha, beta and gamma"; exit 1; }
+          if [ "${QUEUE}" = true ]; then
+            # A queue entry is built by GitHub from commits that were approved and checked: it only has to be an entry
+            # that is in the queue now (the commit is read from the queue, not from the inputs).
+            owner="${REPO%%/*}"; name="${REPO##*/}"
+            found=$(gh api graphql -f owner="${owner}" -f name="${name}" -f query='
+              query($owner: String!, $name: String!) {
+                repository(owner: $owner, name: $name) {
+                  mergeQueue { entries(first: 100) { nodes { headCommit { oid } pullRequest { number } } } }
+                }
+              }' --jq '[.data.repository.mergeQueue.entries.nodes[] | select(.headCommit.oid == env.SHA)] | length')
+            [ "${found}" = 1 ] || { echo "::error::${SHA} is not an entry of the merge queue"; exit 1; }
+            echo "queue entry ${SHA} of #${NUMBER}; suites ${SUITES}"
+            exit 0
+          fi
           pr=$(gh api "repos/${REPO}/pulls/${NUMBER}")
           [ "$(jq -r .state <<<"${pr}")" = open ] || { echo "::error::the pull request is not open"; exit 1; }
           [ "$(jq -r .head.sha <<<"${pr}")" = "${SHA}" ] || { echo "::error::${SHA} is not the head commit"; exit 1; }
