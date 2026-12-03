@@ -9,6 +9,15 @@ path_filters:
 # The Jira reference as a line of the service, part of its gate. The rehearsal has no Prow: the title decides.
 jira_reference:
   mode: title
+# Flake verdicts on failed jobs, from the service's history (report only: nothing is re-run or labelled). The rehearsal has
+# little traffic, so a verdict needs only 2 runs of the job.
+flakes:
+  window_days: 7
+  infra_steps: ["Build and load component images", "Install OSAC"]
+  min_runs: 2
+  other_prs: 2
+  broken_prs: 3
+  act: report
 jobs:
   e2e-alpha:
     kind: e2e
