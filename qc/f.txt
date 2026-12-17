@@ -1,0 +1,2 @@
+shared line from A
+only A
