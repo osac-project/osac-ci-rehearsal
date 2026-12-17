@@ -1,0 +1,15 @@
+---
+# TEMPORARY try of osac-ci queue-conflict (throwaway branch only)
+name: queue conflict try
+on:
+  pull_request:
+    types: [enqueued]
+permissions: {}
+jobs:
+  comment:
+    uses: osac-project/osac-ci/.github/workflows/e2e-pr-comment.yml@416e157529411cd5319dd95748d2830e531818eb  # temporary: osac-ci #111
+    permissions: {}
+    with:
+      queue-conflict: remove
+    secrets:
+      OSAC_CI_APP_PRIVATE_KEY: ${{ secrets.OSAC_CI_APP_PRIVATE_KEY }}
