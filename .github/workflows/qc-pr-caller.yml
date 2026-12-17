@@ -7,7 +7,7 @@ on:
 permissions: {}
 jobs:
   comment:
-    uses: osac-project/osac-ci/.github/workflows/e2e-pr-comment.yml@416e157529411cd5319dd95748d2830e531818eb  # temporary: osac-ci #111
+    uses: osac-project/osac-ci/.github/workflows/e2e-pr-comment.yml@a0d80a45b37c98a55ea1e0668e977c56553c259d  # temporary: osac-ci #111
     permissions: {}
     with:
       queue-conflict: remove
