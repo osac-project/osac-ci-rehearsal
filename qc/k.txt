@@ -1,2 +1,0 @@
-shared line from I
-only I
