@@ -7,7 +7,7 @@ on:
 permissions: {}
 jobs:
   comment:
-    uses: osac-project/osac-ci/.github/workflows/e2e-pr-comment.yml@a0d80a45b37c98a55ea1e0668e977c56553c259d  # temporary: osac-ci #111
+    uses: osac-project/osac-ci/.github/workflows/e2e-pr-comment.yml@queue-conflict-contents-try  # temporary: a branch of osac-ci, so the next tries need no repin
     permissions: {}
     with:
       queue-conflict: remove
